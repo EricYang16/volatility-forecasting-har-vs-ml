@@ -1,0 +1,16 @@
+# licensed or large data and credentials must never be committed
+build/vol/taq/
+build/vol/optionm/
+build/vol/ext/
+build/vol/*.parquet
+build/vol/*.pkl
+build/vol/*.log
+build/vol/*.flag
+build/vol/iid*
+*.pgpass
+pgpass.conf
+.env
+.venv/
+.venv_wrds/
+__pycache__/
+vol_ml/UNLOCK_VOL_HOLDOUT

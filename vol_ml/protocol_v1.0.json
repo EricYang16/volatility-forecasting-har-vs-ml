@@ -1,0 +1,90 @@
+{
+ "name": "vol_protocol_v1.0",
+ "status": "FROZEN when vol_ml/protocol_v1.0.lock is written (run_final.py verifies the lock before every validation/holdout run)",
+ "design_note": "Designed AFTER the development-stage walk-forward (2006-2017) was run once on SPY; that run is disclosed under dev_findings. Validation (2018-2021) and holdout (2022-01..2026-12-01) have NOT been opened. Each is run once per symbol by run_final.py (refuses reruns); holdout needs vol_ml/UNLOCK_VOL_HOLDOUT.",
+ "data": {
+  "primary_symbol": "SPY",
+  "robustness_symbols": [
+   "QQQ",
+   "IWM",
+   "DIA",
+   "EFA",
+   "EEM",
+   "TLT",
+   "GLD",
+   "XLF",
+   "XLE",
+   "XLK"
+  ],
+  "source_prices": "WRDS TAQ millisecond (taqm_YYYY.ctm_*), 1-minute server-side aggregation, 2003-09-10..2026-12-01, tr_corr='00', sym_suffix null",
+  "target_series": "open-to-close (09:30-16:00 ET) 5-minute subsampled (5 offsets) realized variance rv5_ss; interior-only cleaning (in-minute last-vs-median >1%; full-window 11-minute rolling median >3%); open/close prices raw; 50 early-close sessions truncated at 13:00 (calendar rule) or by trade density (unscheduled) and scaled to a 390-minute equivalent",
+  "features_timing": "every feature at row t uses information available at the close of session t only (tested: truncation invariance, perturbation-after-t, target formula, planted leak)",
+  "external": [
+   "FRED VIXCLS (VIX close), OptionMetrics vsurfd SPX (secid 108105) ATM 30d/91d IV and 30d 25-delta skew, exchange-calendar features"
+  ],
+  "options_coverage": "2003-09..2025-08-29; harx_opt evaluated only on rows with IV available (V4)",
+  "not_used": [
+   "WRDS IID (ivol_t/ivol_q: per-event variance, scale depends on event count; price_high/low contaminated by bad prints; total_n_trades_m inflated ~9x in 2009-2013)",
+   "BTC/ETH (out of scope for the 1-day deadline)",
+   "FOMC/CPI dates (not sourced)",
+   "VXV term structure (history starts 2007-12; dropped to keep full sample)"
+  ]
+ },
+ "targets": "y_h(t) = log mean_{k=1..h} rv5_ss(t+k), h in {1,5,22}",
+ "splits": {
+  "development_test": "2006-01-01..2017-12-31 (expanding walk-forward from 2003-09-10, annual refit)",
+  "validation": "2018-01-01..2021-12-31 (one run per symbol)",
+  "holdout": "2022-01-01..2026-12-01 (one run per symbol)",
+  "purge": "training rows must have their whole target window t+1..t+h ended before the refit date (asserted in code)"
+ },
+ "models": {
+  "naive": "lag-matched RV (d/w/m) + training mean log bias",
+  "ewma": "lambda=0.94 on RV level + bias",
+  "gjr": "GJR-GARCH(1,1) Gaussian QMLE on close-to-close returns (<=3000 days before refit), analytic h-step average, + bias",
+  "har": "OLS on log RV d/w/m (Corsi HAR in logs)",
+  "harx": "OLS on HAR + semivariances, jump share, realized quarticity, noise proxy, returns/leverage terms, VIX, intraday-profile, volume, calendar",
+  "harx_opt": "harx + SPX 30d ATM IV, IV term, skew (rows with IV only)",
+  "ridge": "RidgeCV (standardized FX features, alphas 1e-2..1e4)",
+  "lgbm": "LightGBM direct on FX features (depth 3, 8 leaves, 200 trees, lr 0.03) -- dev finding: fails to extrapolate across regimes",
+  "harx_lgbm": "HAR-X OLS + LightGBM on its training residuals (same params)"
+ },
+ "loss_and_tests": {
+  "primary_loss": "QLIKE on variance level: v/vhat - log(v/vhat) - 1, vhat = exp(pred) * s_t, s_t = past-only expanding mean (min 120 obs) of exp(realised log error) over forecasts whose target windows ended (lag h); identical for every model; predictions warm-up starts one year before each stage",
+  "secondary_loss": "squared error of log RV",
+  "test": "Diebold-Mariano with Harvey-Leybourne-Newbold correction; Newey-West lag max(h-1, round(n^(1/3))); two-sided p, a 'beats' claim also requires positive sign",
+  "multiplicity": "Holm: V1 and V2 over horizons {1,5} (6 and 2 tests); V3 over 3 models x 3 horizons (9); V4 over 3 horizons",
+  "improvement": "100*(mean QLIKE reference - mean QLIKE model)/mean QLIKE reference (ratio of means)",
+  "cross_stage": "V1,V2: verdict True in both stages. V3,V4: the SAME model@horizon pair must pass in both stages."
+ },
+ "hypotheses": {
+  "V1": "HAR beats naive, EWMA and GJR in QLIKE at h in {1,5}: improve_pct>0, dm_stat>0, Holm p<0.05 for all 6 comparisons (sanity; h=22 reported, not tested).",
+  "V2": "HAR-X beats HAR: improve_pct >= 5, dm_stat>0, Holm p<0.05 at h=1 AND h=5, in the stage; the claim also requires the same outcome in both validation and holdout.",
+  "V3": "ML adds to HAR-X: any of ridge / lgbm / harx_lgbm with improve_pct >= 2, dm_stat>0, Holm p<0.05 (any horizon) in the stage; claim requires BOTH stages.",
+  "V4": "Option IV adds: harx_opt vs harx on rows with IV, improve_pct >= 2, dm_stat>0, Holm p<0.05 (any horizon); claim requires BOTH stages (holdout IV sample ends 2025-08-29).",
+  "V5_exploratory": "Vol-targeted SPY (10% target, exposure capped at 1, 1 bp per unit turnover, uninvested part in 3-month T-bill (FRED DTB3), Sharpe on excess returns over T-bill, 22-day forecast scaled by past cc/oc variance ratio, price returns without dividends): Sharpe difference vs HAR-driven exposure with a 95% paired block bootstrap (block 20 days) -- reported only, not a pass/fail gate."
+ },
+ "decision_rule": "A model enters the final claim only if it beats HAR-X per V3 in both stages; otherwise the claim is: HAR-X (with leverage/semivariance/VIX/option terms) is the best specification and ML adds nothing. Both outcomes are acceptable results.",
+ "dev_findings": [
+  "Amended engine v1.1 (final), SPY 2006-2017 scored. QLIKE h=1: naive 0.187, ewma 0.247, gjr 0.205, har 0.165, harx 0.144, ridge 0.145, harx_lgbm 0.144, lgbm 0.261; harx_opt 0.142 vs harx 0.144 on the IV sample.",
+  "h=5: har 0.159, harx 0.148, ridge 0.148, harx_lgbm 0.153; harx_opt 0.149 vs harx 0.148 (no gain). h=22: ewma 0.226 and naive 0.247 beat har 0.270, harx 0.275 (initial training short, 2008) -- V1/V2 restricted to h in {1,5}, decided after seeing dev.",
+  "LightGBM direct is bad across regimes (cannot extrapolate); harx_lgbm (residual boosting) added before freezing.",
+  "A dry-run of run_final.py on 2014-2015 (development data) is used for debugging only."
+ ],
+ "limitations": [
+  "price-only SPY returns in the strategy (no dividends)",
+  "dev data (2006-2017) was seen before the hypotheses were written; V1 horizon restriction and harx_lgbm were chosen after seeing dev results",
+  "options IV only to 2025-08-29; holdout options test covers 2022-01..2025-08",
+  "single primary asset; robustness ETFs are highly correlated, not independent samples"
+ ],
+ "amendments_after_adversarial_review": [
+  "A1 (review #1): one common past-only smearing scheme for ALL models (expanding mean of exp(realised log error), lag h, min 120 obs, warm-up forecasts from one year before each stage) -- previously LightGBM variants used a different (OOB) scheme, biasing V3.",
+  "A2: cleaning restricted to interior minutes (first/last 5 points never altered; open and close prices are raw), rolling-median rule uses full windows and a 3% threshold, in-minute last-vs-median rule at 1%. Previous rule altered close_px on 6 crisis days and erased short real spikes.",
+  "A3: half-day sessions (50 for SPY: density rule + NYSE calendar rule) are truncated to the traded part and scaled to a 390-minute equivalent instead of padded with flat returns.",
+  "A4: Newey-West lag = max(h-1, round(n^(1/3))); Holm families: V1,V2 over h in {1,5}; V3,V4 over h in {1,5,22}; two-sided p with required positive sign; improvement = ratio of mean QLIKE.",
+  "A5: pass/fail verdict functions V1-V4 coded in run_final.py (cross-stage same-sign rule applied by report.py); hash lock verified before each stage; holdout requires UNLOCK_VOL_HOLDOUT and the same symbol's validation output; every run logged in build/vol/stage_runs.log.",
+  "A6: scoring rows must have the whole target window inside the stage; strategy uses T-bill (FRED DTB3) for the uninvested part and Sharpe on excess returns over a common sample; bootstrap pairs rows consistently.",
+  "A7: day-of-week as dummies; RidgeCV with time-series CV (gap=h); GJR initialised at its unconditional variance.",
+  "KNOWN LIMITATION (not fixed): server-side minute bucket used (epoch/60)::int which rounds, so the 1-minute grid is shifted ~30 s and the 'close' is the last trade <= 16:00:00.000 (not the official closing-auction price; differs by cents). Re-extraction (about 4 h) judged not worth the effect on RV.",
+  "A8 (review #2): scheduled half-days are cut at 13:00 BEFORE cleaning (the first density rule had left after-close prints in ~38 of 50 half-days, inflating their RV ~3x); rv1 scaled to a 390-minute equivalent; f_half_next (next session is a scheduled early close) added to the HAR-X family; V3/V4 cross-stage rule needs the same model@horizon; T-bill uses DTB3 at t; data files rv_daily.parquet, VIXCLS.csv, DTB3.csv and report.py added to the hash lock."
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "vol_ml/protocol_v1.0.json": "0217879b0d18de1c1923470359aaea63a68948cea216278cf3dfb67329fcc971",
+ "vol_ml/rv_build.py": "6521e5ce52f812a837e83c476333a5d99c56b104abca6f29494e378a67a15dad",
+ "vol_ml/vol_data.py": "dc02585d35f72031a8566d7dc3a9f7916db98cede2e97e8072836eed8eea7c37",
+ "vol_ml/vol_models.py": "a3ab06e3189d979b245a90f25b48939e0a396f961e9d650b4b70a75945951549",
+ "vol_ml/run_final.py": "6c0679629948ddae2b882fcf0f80be57286d2555af9310643d611ac9a8aa6de0",
+ "vol_ml/report.py": "de4cd5985a90c717f573553939cd5704fcde4e379c75a73eb024a312c5c8fb0e",
+ "tests/test_vol_rv.py": "2192e17ad8973254e99f814c3c739e7fa477afecd9f6d3b597a72d55960fef1a",
+ "tests/test_vol_data.py": "a300965f9b829d24f46f754241768a6740f3c2111837842a65bf1ad918b68d08",
+ "build/vol/rv_daily.parquet": "8de1ed1a7c2faa4d0654dee9ab4147c20902c6a953d03fb72b1f4a59afb702ac",
+ "build/vol/ext/VIXCLS.csv": "10a2d8582f166313520c913ab61244c583a2a1872297ad285a0c4828bd6c829a",
+ "build/vol/ext/DTB3.csv": "0bc26b8046ae699c25e37077284a42f770f1b3591e87740128939ee0742cf169"
+}
